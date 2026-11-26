@@ -6,7 +6,7 @@ Proyecto Final Grupal de Proyecto Informático (UPSO). La aplicación busca reun
 
 - `backend/`: API REST desarrollada con Flask y persistencia en MySQL.
 - `frontend/`: cliente web con HTML, CSS y JavaScript.
-- `backend/sql/schema.sql`: creación del esquema y las tablas de la aplicación.
+- `backend/sql/schema.sql`: crea las tablas si faltan y migra habilidades antiguas sin borrar datos.
 
 ## Funcionalidades actuales
 
@@ -14,7 +14,7 @@ Proyecto Final Grupal de Proyecto Informático (UPSO). La aplicación busca reun
 - Administración de habilidades tecnológicas y proyectos propios.
 - Asociación de lenguajes, tecnologías y enlaces a los proyectos.
 - Consulta pública del portfolio de un usuario.
-- Catálogos de lenguajes y tecnologías servidos actualmente desde listas estáticas del backend.
+- Catálogos de lenguajes y tecnologías consultados mediante el servicio HTTP configurable del backend.
 
 ## Tecnologías
 
@@ -25,7 +25,7 @@ Proyecto Final Grupal de Proyecto Informático (UPSO). La aplicación busca reun
 
 ## Puesta en marcha
 
-1. Crear la base de datos ejecutando `backend/sql/schema.sql` en MySQL.
+1. Iniciar MySQL y ejecutar `backend/sql/schema.sql` en phpMyAdmin o Workbench sobre `portfolio_dev`. El script es repetible, no elimina tablas ni datos y migra la columna antigua `tecnologia_id` cuando corresponde.
 2. Desde `backend/`, crear y activar un entorno virtual, e instalar las dependencias:
 
    ```powershell

@@ -2,6 +2,24 @@
 
 **MODELO DE DATOS**
 
+## Catálogo de diagramas UML
+
+| Archivo | Vista | Contenido |
+|---|---|---|
+| `01_tablas_y_claves.puml` | Modelo físico | Tablas MySQL, claves, restricciones y relaciones en cascada. |
+| `02_modelo_logico_catalogos.puml` | Modelo lógico | Entidades locales, referencias lógicas a catálogos y cardinalidades. |
+| `03_diagrama_clases_poo.puml` | Estructura POO | `Database`, `Cursor`, `Usuario`, `Habilidad`, `Proyecto`, `EnlaceProyecto` y `CatalogService`; visibilidad, firmas, composición y dependencias. |
+| `04_diagrama_casos_de_uso.puml` | Comportamiento | Visitante público, desarrollador autenticado, API del Profesor y funcionalidades del sistema. |
+| `05_diagrama_secuencia_proyecto.puml` | Interacción | Flujo autenticado de `POST /proyectos`, consulta de catálogos, persistencia SQL y respuesta JSON. |
+
+## Arquitectura POO y persistencia
+
+Las rutas Flask son controladores HTTP: extraen identidad y JSON, invocan las entidades y traducen sus resultados a las respuestas existentes. `Usuario`, `Habilidad`, `Proyecto` y `EnlaceProyecto` encapsulan datos y operaciones del dominio; sus consultas usan `Cursor` y el pool de `Database` de `mysql-connector-python`, sin ORM.
+
+`CatalogService` obtiene y normaliza los catálogos externos. Las habilidades y los proyectos dependen de su instantánea para validar IDs y formar sus respuestas. Un `Proyecto` contiene cero o más `EnlaceProyecto`; el usuario es propietario de sus proyectos y habilidades. La identidad del propietario se obtiene del JWT, no del JSON del cliente.
+
+Los diagramas `.puml` se pueden renderizar con PlantUML. Los dos primeros describen persistencia física/lógica y los tres siguientes completan la vista de clases, casos de uso y secuencia.
+
 ## Claves compuestas
 
 `habilidades`: (`usuario_id`, `tipo`, `elemento_id`). `proyecto_lenguaje`: (`proyecto_id`, `lenguaje_id`). `proyecto_tecnologia`: (`proyecto_id`, `tecnologia_id`). Evitan repetir una relación. Un usuario puede registrar lenguaje 1 y tecnología 1 porque `tipo` diferencia los catálogos.

@@ -80,6 +80,14 @@
     authMsg.className = "form-msg " + (kind || "");
   }
 
+  function validEmail(value) {
+    return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(value || "").trim());
+  }
+
+  function validUsername(value) {
+    return /^[a-zA-Z0-9_-]{3,30}$/.test(String(value || ""));
+  }
+
   tabs.forEach((t) => t.addEventListener("click", () => {
     tabs.forEach(x => x.classList.toggle("active", x === t));
     const which = t.dataset.tab;
@@ -91,11 +99,21 @@
   formLogin.addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = new FormData(formLogin);
+    const email = String(fd.get("email") || "").trim();
+    const password = String(fd.get("password") || "");
+    if (!email || !validEmail(email) || email.length > 190) {
+      setMsg("Ingresá un email válido.", "error");
+      return;
+    }
+    if (!password.trim() || new TextEncoder().encode(password).length > 72) {
+      setMsg("Ingresá una contraseña válida (hasta 72 bytes).", "error");
+      return;
+    }
     setMsg("Iniciando sesión...", "");
     try {
       const data = await window.API.post("/auth/login", {
-        email: fd.get("email"),
-        password: fd.get("password"),
+        email,
+        password,
       }, { auth: false });
       window.API.setToken(data.token);
       window.API.setUser(data.user);
@@ -108,14 +126,35 @@
   formRegister.addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = new FormData(formRegister);
+    const email = String(fd.get("email") || "").trim();
+    const username = String(fd.get("username") || "");
+    const password = String(fd.get("password") || "");
+    const nombre = String(fd.get("nombre") || "").trim();
+    const bio = String(fd.get("bio") || "").trim();
+    if (!email || !validEmail(email) || email.length > 190) {
+      setMsg("Ingresá un email válido de hasta 190 caracteres.", "error");
+      return;
+    }
+    if (!validUsername(username)) {
+      setMsg("El username debe tener entre 3 y 30 caracteres: letras, números, _ o -.", "error");
+      return;
+    }
+    if (password.length < 6 || new TextEncoder().encode(password).length > 72) {
+      setMsg("La contraseña debe tener al menos 6 caracteres y no superar 72 bytes.", "error");
+      return;
+    }
+    if (nombre.length > 120 || bio.length > 5000) {
+      setMsg("El nombre admite hasta 120 caracteres y la biografía hasta 5000.", "error");
+      return;
+    }
     setMsg("Creando cuenta...", "");
     try {
       const data = await window.API.post("/auth/register", {
-        email: fd.get("email"),
-        username: fd.get("username"),
-        password: fd.get("password"),
-        nombre: fd.get("nombre") || null,
-        bio: fd.get("bio") || null,
+        email,
+        username,
+        password,
+        nombre: nombre || null,
+        bio: bio || null,
       }, { auth: false });
       window.API.setToken(data.token);
       window.API.setUser(data.user);
@@ -180,9 +219,27 @@ function renderProfile(user) {
 formProfile.addEventListener("submit", async (event) => {
   event.preventDefault();
 
-  if (!formProfile.reportValidity()) return;
-
   const data = new FormData(formProfile);
+  const email = String(data.get("email") ?? "").trim();
+  const username = String(data.get("username") ?? "").trim();
+  const nombre = String(data.get("nombre") ?? "").trim();
+  const bio = String(data.get("bio") ?? "").trim();
+  if (!formProfile.reportValidity()) return;
+  if (!email || !validEmail(email) || email.length > 190) {
+    profileMsg.textContent = "Ingresá un email válido de hasta 190 caracteres.";
+    profileMsg.className = "form-msg error";
+    return;
+  }
+  if (!validUsername(username)) {
+    profileMsg.textContent = "El username debe tener entre 3 y 30 caracteres: letras, números, _ o -.";
+    profileMsg.className = "form-msg error";
+    return;
+  }
+  if (nombre.length > 120 || bio.length > 5000) {
+    profileMsg.textContent = "El nombre admite hasta 120 caracteres y la biografía hasta 5000.";
+    profileMsg.className = "form-msg error";
+    return;
+  }
   const button = formProfile.querySelector(
     'button[type="submit"]'
   );
@@ -193,10 +250,10 @@ formProfile.addEventListener("submit", async (event) => {
 
   try {
     const response = await window.API.put("/auth/me", {
-      email: String(data.get("email") ?? "").trim(),
-      username: String(data.get("username") ?? "").trim(),
-      nombre: String(data.get("nombre") ?? "").trim() || null,
-      bio: String(data.get("bio") ?? "").trim() || null,
+      email,
+      username,
+      nombre: nombre || null,
+      bio: bio || null,
     });
 
     // Actualizar los datos guardados en el navegador.
@@ -314,6 +371,11 @@ function showPanel() {
     return "/habilidades/" + h.tipo + "/" + h.elemento_id;
   }
 
+  function catalogHasElement(tipo, id) {
+    const items = tipo === "lenguaje" ? lenguajes : tecnologias;
+    return items.some(item => item.id === id);
+  }
+
   async function init() {
     try {
       [lenguajes, tecnologias, habilidades] = await Promise.all([
@@ -370,6 +432,14 @@ function showPanel() {
 
       level.addEventListener("change", async () => {
         const previous = h.nivel;
+        if (
+          !NIVELES.includes(level.value) ||
+          !catalogHasElement(h.tipo, h.elemento_id)
+        ) {
+          level.value = previous;
+          window.toast("Seleccioná un nivel y una habilidad válidos del catálogo.", "error");
+          return;
+        }
         level.disabled = true;
         try {
           const updated = await window.API.put(path(h), { nivel: level.value });
@@ -402,11 +472,24 @@ function showPanel() {
     e.preventDefault();
     const [tipo, rawId] = selector.value.split(":");
     const elementId = Number(rawId);
-    if (!["lenguaje", "tecnologia"].includes(tipo) || !Number.isInteger(elementId) || elementId <= 0) return;
+    const level = String(new FormData(formSkill).get("nivel") || "");
+    if (
+      !["lenguaje", "tecnologia"].includes(tipo) ||
+      !Number.isInteger(elementId) ||
+      elementId <= 0 ||
+      !catalogHasElement(tipo, elementId)
+    ) {
+      window.toast("Seleccioná una habilidad válida del catálogo.", "error");
+      return;
+    }
+    if (!NIVELES.includes(level)) {
+      window.toast("Seleccioná un nivel válido.", "error");
+      return;
+    }
     addButton.disabled = true;
     try {
       const nueva = await window.API.post("/habilidades", {
-        tipo, elemento_id: elementId, nivel: new FormData(formSkill).get("nivel"),
+        tipo, elemento_id: elementId, nivel: level,
       });
       habilidades.push(nueva);
       render();
@@ -557,6 +640,67 @@ function showPanel() {
       .map(i => parseInt(i.value, 10));
   }
 
+  function validDate(value) {
+    if (!value) return true;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const parsed = new Date(value + "T00:00:00Z");
+    return !Number.isNaN(parsed.getTime()) &&
+      parsed.toISOString().slice(0, 10) === value;
+  }
+
+  function validUrl(value) {
+    try {
+      const parsed = new URL(value);
+      return ["http:", "https:"].includes(parsed.protocol) && Boolean(parsed.hostname);
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function validCatalogSelection(ids, catalog) {
+    return ids.length > 0 &&
+      ids.every(id => Number.isInteger(id) && catalog.some(item => item.id === id));
+  }
+
+  function validateProject(payload) {
+    const fail = (message) => {
+      msg.textContent = message;
+      msg.className = "form-msg error";
+      return false;
+    };
+    if (!payload.nombre) return fail("Ingresá el nombre del proyecto.");
+    if (payload.nombre.length > 160) return fail("El nombre admite hasta 160 caracteres.");
+    if (!Object.prototype.hasOwnProperty.call(ETAPAS, payload.etapa)) {
+      return fail("Seleccioná una etapa válida.");
+    }
+    if (!validCatalogSelection(payload.lenguajes, lenguajesCat)) {
+      return fail("Seleccioná al menos un lenguaje válido del catálogo.");
+    }
+    if (!validCatalogSelection(payload.tecnologias, tecnologiasCat)) {
+      return fail("Seleccioná al menos una tecnología válida del catálogo.");
+    }
+    const rows = Array.from(listLinks.querySelectorAll(".link-row"));
+    for (const row of rows) {
+      const type = row.querySelector(".link-tipo").value;
+      const url = row.querySelector(".link-url").value.trim();
+      if (!TIPOS.includes(type)) return fail("Seleccioná un tipo de enlace válido.");
+      if (url && !validUrl(url)) {
+        return fail("Cada enlace debe ser una URL válida con protocolo http o https.");
+      }
+    }
+    if (!validDate(payload.fecha_deadline) || !validDate(payload.fecha_finalizacion)) {
+      return fail("Ingresá fechas válidas.");
+    }
+    if (
+      payload.fecha_deadline &&
+      payload.fecha_finalizacion &&
+      payload.fecha_deadline < payload.fecha_finalizacion
+    ) {
+      return fail("El deadline no puede ser anterior a la fecha de finalización.");
+    }
+    return true;
+  }
+
   btnNew.addEventListener("click", () => openModal(null));
   btnClose.addEventListener("click", closeModal);
   btnAddLink.addEventListener("click", () => addLinkRow());
@@ -577,17 +721,7 @@ function showPanel() {
       tecnologias: collectChecked(chkTec),
       links: collectLinks(),
     };
-    if (payload.lenguajes.length === 0) {
-      msg.textContent = "Seleccioná al menos un lenguaje para el proyecto.";
-      msg.className = "form-msg error";
-      return;
-    }
-
-    if (payload.tecnologias.length === 0) {
-      msg.textContent = "Seleccioná al menos una tecnología para el proyecto.";
-      msg.className = "form-msg error";
-      return;
-    }
+    if (!validateProject(payload)) return;
     // Bloquear después de superar las validaciones.
     const textoOriginal = btnGuardarProyecto.textContent;
 

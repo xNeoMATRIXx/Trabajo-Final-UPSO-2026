@@ -72,7 +72,7 @@ El proyecto se concentra en cuentas de desarrolladores, habilidades, proyectos, 
 | API Flask | Autenticar, autorizar, validar, ejecutar reglas de negocio y devolver JSON. |
 | Base de datos MySQL | Persistir cuentas, habilidades, proyectos y relaciones. |
 | Servicio de catálogos | Obtener, normalizar y mantener temporalmente en caché los lenguajes y tecnologías. |
-| Fuente de catálogos | Mock durante el desarrollo; API del profesor cuando esté disponible y adaptada. |
+| Fuente de catálogos | API HTTP del Profesor por defecto; mock seleccionable para pruebas locales. |
 
 ```mermaid
 flowchart TD
@@ -92,6 +92,9 @@ El navegador consulta los catálogos mediante la API del grupo. La selección de
 | `backend/app.py` | Crear la aplicación Flask, registrar blueprints y manejadores de errores. |
 | `backend/config.py` | Centralizar la configuración mediante variables de entorno. |
 | `backend/models/database.py` | Gestionar conexiones, cursores y transacciones de MySQL. |
+| `backend/models/usuario.py` | Entidad Usuario, autenticación, perfil y persistencia de cuentas. |
+| `backend/models/habilidad.py` | Entidad Habilidad, validación de catálogos y operaciones de persistencia. |
+| `backend/models/proyecto.py` | Entidades Proyecto y EnlaceProyecto, validación y persistencia de sus relaciones. |
 | `backend/routes/__init__.py` | Compartir autenticación y validaciones de entrada. |
 | `backend/routes/auth.py` | Registro, login y operaciones sobre la cuenta propia. |
 | `backend/routes/skills.py` | Administración de habilidades de ambos catálogos. |
@@ -101,18 +104,34 @@ El navegador consulta los catálogos mediante la API del grupo. La selección de
 | `backend/services/catalog_service.py` | Adaptar y consultar la fuente de catálogos. |
 | `backend/data/catalogo_prueba.json` | Datos provisionales para el modo mock. |
 | `backend/mock_catalogo.py` | Servidor HTTP de prueba para simular la API externa. |
-| `backend/sql/schema.sql` | Definir el esquema de base de datos para una instalación nueva. |
-| `backend/sql/002_habilidades_lenguajes.sql` | Migrar el diseño anterior de habilidades. |
+| `backend/sql/schema.sql` | Crear las tablas faltantes y migrar habilidades antiguas sin borrar datos. |
 | `frontend/index.html` | Vistas de acceso y panel privado. |
 | `frontend/public.html` | Vista pública del portfolio. |
 | `frontend/js/main.js` | Comunicación con la API y comportamiento del panel. |
 | `frontend/css/styles.css` | Presentación visual de la aplicación. |
 
-### 3.3. Aplicación de programación orientada a objetos
+### 3.3. Arquitectura de programación orientada a objetos
 
-La aplicación combina funciones de rutas Flask con clases para responsabilidades compartidas. `Config` reúne la configuración; `Database` administra un pool de conexiones; `Cursor` implementa un administrador de contexto para commit, rollback y cierre. `CatalogService` encapsula el acceso a los catálogos y `CatalogSnapshot` representa una instantánea normalizada.
+Las rutas Flask funcionan como controladores HTTP: validan la forma de la solicitud, obtienen la identidad autenticada y traducen resultados del dominio a códigos de estado y JSON. Las reglas y la persistencia de las entidades quedan en `backend/models/`:
 
-El uso de esas clases no implica que todas las entidades del dominio estén implementadas como clases Python. Los diagramas de tablas documentan el modelo de datos y no sustituyen un diagrama de las clases del código.
+- `Usuario` encapsula registro, búsqueda, verificación de contraseña, edición y eliminación de cuentas.
+- `Habilidad` valida tipo, nivel e IDs del catálogo; serializa, lista, crea, actualiza y elimina habilidades.
+- `Proyecto` valida datos y fechas, serializa los catálogos, y crea, consulta, actualiza y elimina proyectos y relaciones.
+- `EnlaceProyecto` modela los enlaces que componen un proyecto.
+- `Database` gestiona el pool MySQL y `Cursor` controla transacciones y cierre con `mysql-connector-python`. No se utiliza ORM.
+- `CatalogService` adapta la fuente externa a una instantánea consumida por los modelos.
+
+### 3.4. Catálogo de diagramas UML
+
+Los archivos PlantUML de `DiagramasUML_Portfolio_UPSO/` cubren las vistas complementarias:
+
+| Diagrama | Alcance |
+|---|---|
+| `01_tablas_y_claves.puml` | Tablas físicas, claves, restricciones y cascadas. |
+| `02_modelo_logico_catalogos.puml` | Entidades, cardinalidades y referencias a catálogos externos. |
+| `03_diagrama_clases_poo.puml` | Clases, atributos tipados, visibilidad, operaciones y relaciones POO. |
+| `04_diagrama_casos_de_uso.puml` | Actores y funcionalidades públicas y autenticadas. |
+| `05_diagrama_secuencia_proyecto.puml` | Flujo completo de creación autenticada de un proyecto. |
 
 ## 4. Modelo de datos
 
@@ -287,7 +306,7 @@ El cierre de sesión del cliente borra la sesión almacenada localmente. No se d
 | `http` con mock HTTP | Consulta el servidor de prueba para ejercitar comunicación y adaptación. |
 | `http` con API oficial | Consultará la fuente del profesor cuando se disponga del contrato real y se complete su adaptación. |
 
-El adaptador actual normaliza lenguajes con `id` y `nombre`, y tecnologías con `id`, `nombre` y `categoria`. Ese formato es provisional respecto del proveedor oficial. Los IDs del mock no se consideran equivalentes a los IDs reales.
+El backend utiliza `CATALOGO_MODO=http` por defecto y obtiene URL, token y encabezado de variables de entorno. La autenticación del proveedor usa `CATALOGO_API_HEADER` (por defecto `Grupo-Access-Key`) y `CATALOGO_API_TOKEN`; no se almacenan credenciales en el código. `mock` permanece disponible para pruebas unitarias, pero no es el modo predeterminado de la aplicación. La normalización espera lenguajes con `id` y `nombre`, y tecnologías con `id`, `nombre` y `categoria`. Los IDs del mock no se consideran equivalentes a los IDs reales.
 
 ### 8.2. Caché y disponibilidad
 
@@ -323,42 +342,36 @@ Mientras la caché es válida puede atenderse una consulta desde ella. Cuando se
 
 1. Abrir Laragon e iniciar MySQL.
 2. Confirmar host, puerto, usuario y contraseña de la instalación local.
-3. Para una base nueva, crear la estructura del proyecto. Revisar primero el script: el `schema.sql` compartido contiene `DROP TABLE` y reconstruye las tablas, por lo que no debe ejecutarse para actualizar una base con datos que se quieren conservar.
-4. Para una base existente, hacer una copia y aplicar solamente las migraciones pendientes. La exportación revisada ya contiene la migración de habilidades.
+3. Ejecutar `backend/sql/schema.sql` sobre la base `portfolio_dev`. Es repetible y no contiene `DROP TABLE`; crea las tablas que falten y migra la estructura antigua de habilidades cuando detecta `tecnologia_id`.
+4. Antes de actualizar una base de datos real, realizar un backup. La migración conserva habilidades anteriores y las clasifica como `tecnologia`.
 
 La base trabajada se llama `portfolio_dev`. Si se utiliza otro nombre, debe configurarse en el backend.
+
+Si la instalación ya existía antes de soportar habilidades de lenguajes, hacer un backup y ejecutar `backend/sql/schema.sql` sobre la misma base configurada en Flask. El script comprueba las columnas y transforma `tecnologia_id` en `elemento_id`, agrega `tipo` y conserva los registros anteriores como `tecnologia`. Puede volver a ejecutarse sin repetir la migración.
 
 ### 9.3. Configuración del backend
 
 Ejemplo de `.env` local; se deben sustituir los valores por los del entorno correspondiente:
 
-```dotenv
-MYSQL_HOST=localhost
-MYSQL_PORT=3306
-MYSQL_USER=root
-MYSQL_PASSWORD=
-MYSQL_DATABASE=portfolio_dev
-JWT_SECRET=reemplazar-por-una-clave-propia
-JWT_EXP_HOURS=24
-FLASK_PORT=5000
-FLASK_DEBUG=1
-CATALOGO_MODO=mock
-```
+Copiar `backend/.env.example` a `backend/.env` y sustituir allí los valores de cada entorno. El archivo de ejemplo no contiene secretos. Para la fuente oficial, completar `CATALOGO_API_URL` y `CATALOGO_API_TOKEN`; se conserva `CATALOGO_API_HEADER=Grupo-Access-Key`. `CATALOGO_MODO` queda en `http` por defecto.
 
 Los parámetros de conexión y la clave JWT pertenecen a la configuración local. Un ejemplo de configuración puede compartirse sin incorporar las credenciales reales del equipo.
 
-Para utilizar una fuente HTTP de prueba, los valores preparados son:
+Los parámetros HTTP se documentan también en el archivo de ejemplo:
 
 ```dotenv
 CATALOGO_MODO=http
-CATALOGO_API_URL=http://localhost:5001
+CATALOGO_API_URL=
+CATALOGO_API_HEADER=Grupo-Access-Key
+CATALOGO_API_TOKEN=
+CATALOGO_API_PREFIX=
 CATALOGO_LENGUAJES_PATH=/lenguajes
 CATALOGO_TECNOLOGIAS_PATH=/tecnologias
 CATALOGO_CACHE_SEGUNDOS=300
 CATALOGO_TIMEOUT_SEGUNDOS=5
 ```
 
-`CATALOGO_API_TOKEN` es opcional y solo debe configurarse si la fuente utiliza ese mecanismo. En modo `mock` local no hace falta iniciar el servidor HTTP de prueba.
+Configurar URL y token con los valores provistos por el Profesor. En modo `mock` para pruebas unitarias no hace falta iniciar el servidor HTTP externo.
 
 ### 9.4. Inicio manual en PowerShell
 

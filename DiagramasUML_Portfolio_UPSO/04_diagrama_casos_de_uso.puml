@@ -1,0 +1,38 @@
+@startuml
+left to right direction
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam defaultFontName DejaVu Sans
+skinparam usecase {
+  BackgroundColor #F4F8FA
+  BorderColor #22628C
+  FontColor #152D47
+}
+skinparam actorStyle awesome
+title Portfolio UPSO - Diagrama de casos de uso
+
+actor "Visitante Público" as Visitante
+actor "Desarrollador\nAutenticado" as Desarrollador
+actor "API del Profesor" as APIProfesor
+
+rectangle "Sistema Portfolio Devs" {
+  usecase "Consultar portafolio\npúblico" as UC_Portfolio
+  usecase "Registrarse" as UC_Registro
+  usecase "Iniciar sesión" as UC_Login
+  usecase "Gestionar perfil" as UC_Perfil
+  usecase "Gestionar habilidades" as UC_Habilidades
+  usecase "Gestionar proyectos" as UC_Proyectos
+  usecase "Consultar catálogos\nexternos" as UC_Catalogos
+}
+
+Visitante --> UC_Portfolio
+Visitante --> UC_Registro
+Visitante --> UC_Login
+Desarrollador --> UC_Perfil
+Desarrollador --> UC_Habilidades
+Desarrollador --> UC_Proyectos
+Desarrollador --> UC_Portfolio : previsualiza
+UC_Habilidades ..> UC_Catalogos : <<include>>
+UC_Proyectos ..> UC_Catalogos : <<include>>
+APIProfesor --> UC_Catalogos : provee lenguajes y tecnologías
+@enduml

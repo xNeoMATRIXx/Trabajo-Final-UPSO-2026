@@ -1,0 +1,77 @@
+@startuml
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam defaultFontName DejaVu Sans
+skinparam sequence {
+  ArrowColor #22628C
+  LifeLineBorderColor #22628C
+  ParticipantBorderColor #22628C
+  ParticipantBackgroundColor #EFF5F9
+  ActorBorderColor #22628C
+}
+title Portfolio UPSO - Secuencia POST /proyectos
+
+actor "Cliente Web" as Cliente
+participant "Flask Route\nprojects.create_project" as Route
+participant "JWT Auth\n@auth_required" as JWT
+participant "Proyecto" as Proyecto
+participant "CatalogService" as Catalogo
+participant "API del Profesor" as APIProfesor
+participant "Database" as Database
+participant "Cursor" as Cursor
+database "MySQL" as MySQL
+
+Cliente -> Route : POST /proyectos\nBearer JWT + JSON
+activate Route
+Route -> JWT : validar token y extraer usuario_id
+activate JWT
+JWT --> Route : identidad autenticada
+deactivate JWT
+Route -> Proyecto : validar_datos(JSON)
+activate Proyecto
+Proyecto -> Catalogo : get_catalog() / read()
+activate Catalogo
+Catalogo -> APIProfesor : GET lenguajes y tecnologías\nGrupo-Access-Key
+activate APIProfesor
+APIProfesor --> Catalogo : listas de catálogo
+deactivate APIProfesor
+Catalogo --> Proyecto : CatalogSnapshot
+deactivate Catalogo
+Proyecto --> Route : datos normalizados o error
+deactivate Proyecto
+
+alt datos inválidos o referencia inexistente
+  Route --> Cliente : 400 JSON {error: ...}
+else datos válidos
+  Route -> Proyecto : crear instancia con usuario_id del JWT
+  Route -> Proyecto : guardar(CatalogSnapshot)
+  activate Proyecto
+  Proyecto -> Cursor : abrir Cursor(commit=True)
+  activate Cursor
+  Cursor -> Database : get_connection()
+  activate Database
+  Database --> Cursor : conexión MySQL
+  deactivate Database
+  Cursor -> MySQL : INSERT proyectos
+  MySQL --> Cursor : id del proyecto
+  Cursor -> MySQL : INSERT proyecto_lenguaje,\nproyecto_tecnologia y proyecto_links
+  MySQL --> Cursor : relaciones persistidas
+  Cursor -> MySQL : COMMIT
+  Cursor --> Proyecto : escritura confirmada
+  deactivate Cursor
+  Proyecto -> Cursor : consultar proyecto y relaciones
+  activate Cursor
+  Cursor -> Database : get_connection()
+  Database --> Cursor : conexión MySQL
+  Cursor -> MySQL : SELECT proyecto y relaciones
+  MySQL --> Cursor : registro completo
+  Cursor --> Proyecto : Proyecto persistido
+  deactivate Cursor
+  Proyecto --> Route : instancia persistida
+  deactivate Proyecto
+  Route -> Proyecto : to_dict(CatalogSnapshot)
+  Proyecto --> Route : representación JSON
+  Route --> Cliente : 201 Created + JSON
+end
+deactivate Route
+@enduml

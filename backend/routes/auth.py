@@ -1,31 +1,16 @@
-"""Registro, inicio de sesión y administración de la cuenta."""
-import re
+"""Controladores HTTP de registro, autenticación y cuenta."""
 from datetime import datetime, timedelta, timezone
 
-import bcrypt
-import jwt
 import mysql.connector
+import jwt
 from flask import Blueprint, g, jsonify
 
 from config import Config
-from models.database import Cursor
+from models.usuario import Usuario
 from . import auth_required, json_object, valid_text
 
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/auth")
-
-EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-USERNAME_RE = re.compile(r"^[a-zA-Z0-9_-]{3,30}$")
-
-
-def _public_user(row):
-    return {
-        "id": row["id"],
-        "email": row["email"],
-        "username": row["username"],
-        "nombre": row["nombre"],
-        "bio": row["bio"],
-    }
 
 
 def _create_token(user_id):
@@ -50,59 +35,32 @@ def register():
     nombre = data.get("nombre")
     bio = data.get("bio")
 
-    if (
-        not valid_text(email, max_chars=190)
-        or not EMAIL_RE.fullmatch(email.strip())
-    ):
+    if not valid_text(email, max_chars=190) or not Usuario.email_valido(email):
         return jsonify({"error": "email_invalido"}), 400
-
     email = email.strip().lower()
 
     if (
         not valid_text(username, max_chars=30)
-        or not USERNAME_RE.fullmatch(username)
+        or not Usuario.username_valido(username)
     ):
         return jsonify({"error": "username_invalido"}), 400
 
-    if (
-        not valid_text(password, max_bytes=72)
-        or len(password) < 6
-    ):
+    if not Usuario.password_valida(password):
         return jsonify({"error": "password_invalido"}), 400
 
-    if nombre is not None and not valid_text(
-        nombre, max_chars=120
-    ):
+    if nombre is not None and not valid_text(nombre, max_chars=120):
+        return jsonify({"error": "datos_invalidos"}), 400
+    if bio is not None and not valid_text(bio, max_chars=5000):
         return jsonify({"error": "datos_invalidos"}), 400
 
-    if bio is not None and not valid_text(
-        bio, max_chars=5000
-    ):
-        return jsonify({"error": "datos_invalidos"}), 400
-
-    password_hash = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
     try:
-        with Cursor(commit=True) as cursor:
-            cursor.execute(
-                "INSERT INTO usuarios (email, username, password_hash, nombre, bio) "
-                "VALUES (%s, %s, %s, %s, %s)",
-                (email, username, password_hash, nombre, bio),
-            )
-            user = {
-                "id": cursor.lastrowid,
-                "email": email,
-                "username": username,
-                "nombre": nombre,
-                "bio": bio,
-            }
+        user = Usuario.crear(email, username, password, nombre, bio)
     except mysql.connector.IntegrityError as exc:
         if exc.errno == 1062:
-            return jsonify({
-                "error": "email_o_username_ya_utilizado"
-            }), 409
+            return jsonify({"error": "email_o_username_ya_utilizado"}), 409
         raise
 
-    return jsonify({"token": _create_token(user["id"]), "user": user}), 201
+    return jsonify({"token": _create_token(user.id), "user": user.to_public_dict()}), 201
 
 
 @auth_bp.post("/login")
@@ -116,38 +74,25 @@ def login():
     ):
         return jsonify({"error": "datos_invalidos"}), 400
 
-    with Cursor() as cursor:
-        cursor.execute(
-            "SELECT id, email, username, password_hash, nombre, bio "
-            "FROM usuarios WHERE email = %s",
-            (email.strip().lower(),),
-        )
-        row = cursor.fetchone()
-
-    if row is None or not bcrypt.checkpw(password.encode("utf-8"), row["password_hash"].encode("utf-8")):
+    user = Usuario.buscar_por_login(email.strip().lower())
+    if user is None or not user.verificar_password(password):
         return jsonify({"error": "credenciales_invalidas"}), 401
-    user = _public_user(row)
-    return jsonify({"token": _create_token(user["id"]), "user": user})
+    return jsonify({"token": _create_token(user.id), "user": user.to_public_dict()})
 
 
 @auth_bp.get("/me")
 @auth_required
 def me():
-    with Cursor() as cursor:
-        cursor.execute(
-            "SELECT id, email, username, nombre, bio FROM usuarios WHERE id = %s",
-            (g.user_id,),
-        )
-        row = cursor.fetchone()
-    if row is None:
+    user = Usuario.buscar_por_id(g.user_id)
+    if user is None:
         return jsonify({"error": "usuario_no_encontrado"}), 404
-    return jsonify({"user": _public_user(row)})
+    return jsonify({"user": user.to_public_dict()})
+
 
 @auth_bp.put("/me")
 @auth_required
 def update_me():
     data = json_object()
-
     allowed = {"email", "username", "nombre", "bio"}
     if set(data) - allowed:
         return jsonify({"error": "campos_no_permitidos"}), 400
@@ -156,85 +101,36 @@ def update_me():
     username = data.get("username")
     nombre = data.get("nombre")
     bio = data.get("bio")
-
     if not valid_text(email, max_chars=190):
         return jsonify({"error": "email_invalido"}), 400
-
     if not valid_text(username, max_chars=30):
         return jsonify({"error": "username_invalido"}), 400
 
     username = username.strip()
-    if not USERNAME_RE.fullmatch(username):
+    if not Usuario.username_valido(username):
         return jsonify({"error": "username_invalido"}), 400
-
     if nombre is not None and not valid_text(nombre, max_chars=120):
         return jsonify({"error": "nombre_invalido"}), 400
-
     if bio is not None and not valid_text(bio, max_chars=5000):
         return jsonify({"error": "bio_invalida"}), 400
 
     nombre = (nombre.strip() or None) if nombre is not None else None
     bio = (bio.strip() or None) if bio is not None else None
-
-    try:
-        with Cursor(commit=True) as cursor:
-            # La identidad proviene exclusivamente del token.
-            cursor.execute(
-                "SELECT id FROM usuarios WHERE id = %s FOR UPDATE",
-                (g.user_id,),
-            )
-
-            if cursor.fetchone() is None:
-                return jsonify({"error": "usuario_no_encontrado"}), 404
-
-            # Permitir conservar el email propio, pero no usar el de otro.
-            cursor.execute(
-                "SELECT id FROM usuarios WHERE email = %s AND id <> %s",
-                (email, g.user_id),
-            )
-
-            if cursor.fetchone() is not None:
-                return jsonify({"error": "email_ya_registrado"}), 409
-
-            cursor.execute(
-                "SELECT id FROM usuarios WHERE username = %s AND id <> %s",
-                (username, g.user_id),
-            )
-
-            if cursor.fetchone() is not None:
-                return jsonify({"error": "username_ya_usado"}), 409
-
-            cursor.execute(
-                "UPDATE usuarios "
-                "SET email = %s, username = %s, nombre = %s, bio = %s "
-                "WHERE id = %s",
-                (email, username, nombre, bio, g.user_id),
-            )
-
-            cursor.execute(
-                "SELECT id, email, username, nombre, bio "
-                "FROM usuarios WHERE id = %s",
-                (g.user_id,),
-            )
-            row = cursor.fetchone()
-
-    except mysql.connector.IntegrityError as exc:
-        # También cubre duplicados producidos por peticiones simultáneas.
-        if exc.errno == 1062:
-            return jsonify({
-                "error": "email_o_username_ya_utilizado"
-            }), 409
-        raise
-
-    return jsonify({"user": _public_user(row)})
+    user = Usuario.buscar_por_id(g.user_id)
+    if user is None:
+        return jsonify({"error": "usuario_no_encontrado"}), 404
+    error = user.actualizar(email, username, nombre, bio)
+    if error == "usuario_no_encontrado":
+        return jsonify({"error": error}), 404
+    if error:
+        return jsonify({"error": error}), 409
+    return jsonify({"user": user.to_public_dict()})
 
 
 @auth_bp.delete("/me")
 @auth_required
 def delete_me():
-    with Cursor(commit=True) as cursor:
-        cursor.execute("DELETE FROM usuarios WHERE id = %s", (g.user_id,))
-        deleted = cursor.rowcount
-    if not deleted:
+    user = Usuario(id=g.user_id)
+    if not user.eliminar():
         return jsonify({"error": "usuario_no_encontrado"}), 404
     return jsonify({"mensaje": "cuenta_eliminada"})

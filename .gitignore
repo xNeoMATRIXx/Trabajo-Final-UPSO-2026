@@ -1,3 +1,17 @@
 /backend/paquetes_windows
 /backend/iniciar.py
 /backend/INICIAR.bat
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+
+# Python-generated files
+__pycache__/
+*.pyc
+*.py[cod]
+.pytest_cache/
+
+# Editor settings
+.vscode/

@@ -1,7 +1,6 @@
 """Catálogos mock y HTTP; admite el header Grupo-Access-Key de la API oficial."""
 from dataclasses import dataclass
 import json
-import os
 from pathlib import Path
 import re
 import threading
@@ -10,6 +9,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
+from config import Config
 from flask import current_app, g
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -107,15 +107,15 @@ class CatalogService:
     def from_env(cls):
         try:
             return cls(
-                mode=os.environ.get("CATALOGO_MODO", "mock").strip().lower(),
-                base_url=os.environ.get("CATALOGO_API_URL", ""),
-                ttl=float(os.environ.get("CATALOGO_CACHE_SEGUNDOS", "300")),
-                timeout=float(os.environ.get("CATALOGO_TIMEOUT_SEGUNDOS", "5")),
-                languages_path=os.environ.get("CATALOGO_LENGUAJES_PATH", "/lenguajes"),
-                technologies_path=os.environ.get("CATALOGO_TECNOLOGIAS_PATH", "/tecnologias"),
-                token=os.environ.get("CATALOGO_API_TOKEN", ""),
-                auth_header=os.environ.get("CATALOGO_API_HEADER", "Authorization").strip(),
-                auth_prefix=os.environ.get("CATALOGO_API_PREFIX", "Bearer"),
+                mode=Config.CATALOGO_MODO,
+                base_url=Config.CATALOGO_API_URL,
+                ttl=float(Config.CATALOGO_CACHE_SEGUNDOS),
+                timeout=float(Config.CATALOGO_TIMEOUT_SEGUNDOS),
+                languages_path=Config.CATALOGO_LENGUAJES_PATH,
+                technologies_path=Config.CATALOGO_TECNOLOGIAS_PATH,
+                token=Config.CATALOGO_API_TOKEN,
+                auth_header=Config.CATALOGO_API_HEADER,
+                auth_prefix=Config.CATALOGO_API_PREFIX,
             )
         except ValueError as exc:
             raise CatalogError("La configuracion numerica del catalogo es invalida.") from exc

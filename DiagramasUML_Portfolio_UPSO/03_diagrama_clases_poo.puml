@@ -1,0 +1,158 @@
+@startuml
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam backgroundColor white
+skinparam defaultFontName DejaVu Sans
+skinparam class {
+  BackgroundColor white
+  HeaderBackgroundColor #EFF5F9
+  BorderColor #22628C
+  FontColor #152D47
+}
+skinparam ArrowColor #22628C
+title Portfolio UPSO - Diagrama de clases POO
+
+class Database {
+  -_pool : MySQLConnectionPool
+  +{static} _init_pool() : None
+  +{static} get_connection() : MySQLConnection
+}
+
+class Config {
+  +MYSQL_HOST : str
+  +MYSQL_PORT : int
+  +MYSQL_USER : str
+  -MYSQL_PASSWORD : str
+  +MYSQL_DATABASE : str
+  -JWT_SECRET : str
+  +CATALOGO_MODO : str
+  +CATALOGO_API_URL : str
+  +CATALOGO_API_HEADER : str
+  -CATALOGO_API_TOKEN : str
+  +db_config() : dict
+}
+
+class Cursor {
+  -dictionary : bool
+  -commit : bool
+  -conn : MySQLConnection
+  -cur : MySQLCursor
+  +__init__(dictionary : bool, commit : bool)
+  +__enter__() : MySQLCursor
+  +__exit__(exc_type, exc_val, exc_tb) : None
+}
+
+class Usuario {
+  +id : int
+  +email : str
+  +username : str
+  -password_hash : str
+  +nombre : str | None
+  +bio : str | None
+  +created_at : datetime | None
+  +to_dict() : dict
+  +to_public_dict() : dict
+  +verificar_password(password : str) : bool
+  +actualizar(email : str, username : str, nombre : str | None, bio : str | None) : str | None
+  +eliminar() : bool
+  +{static} crear(email : str, username : str, password : str, nombre : str | None, bio : str | None) : Usuario
+  +{static} buscar_por_id(user_id : int) : Usuario | None
+  +{static} buscar_por_login(email : str) : Usuario | None
+  +{static} buscar_por_username(username : str) : Usuario | None
+  +{static} existe_email(email : str, excluir_id : int | None) : bool
+  +{static} existe_username(username : str, excluir_id : int | None) : bool
+}
+
+class Habilidad {
+  +TIPOS : frozenset[str]
+  +NIVELES : frozenset[str]
+  +usuario_id : int
+  +tipo : str
+  +elemento_id : int
+  +nivel : str
+  +validar_tipo(value : str) : bool
+  +validar_nivel(value : str) : bool
+  +validar_datos(tipo : str, elemento_id : int, nivel : str, catalog : CatalogSnapshot | None) : str | None
+  +to_dict(catalog : CatalogSnapshot) : dict
+  +actualizar_nivel(nivel : str) : bool
+  +eliminar() : bool
+  +{static} listar_por_usuario(usuario_id : int) : list[Habilidad]
+  +{static} buscar(usuario_id : int, tipo : str, elemento_id : int) : Habilidad | None
+  +{static} crear(usuario_id : int, tipo : str, elemento_id : int, nivel : str) : Habilidad
+}
+
+class Proyecto {
+  +id : int | None
+  +usuario_id : int
+  +nombre : str
+  +descripcion : str | None
+  +etapa : str
+  +lenguajes : list[int]
+  +tecnologias : list[int]
+  +links : list[EnlaceProyecto]
+  +fecha_creacion : datetime | None
+  +fecha_actualizacion : datetime | None
+  +fecha_finalizacion : date | None
+  +fecha_deadline : date | None
+  +validar_datos(data : dict, catalog : CatalogSnapshot | None) : tuple[dict | None, str | None]
+  +to_dict(catalog : CatalogSnapshot) : dict
+  +guardar(catalog : CatalogSnapshot | None) : Proyecto
+  +actualizar(catalog : CatalogSnapshot | None) : Proyecto | None
+  +eliminar() : bool
+  +{static} listar_por_usuario(usuario_id : int, catalog : CatalogSnapshot | None) : list[Proyecto]
+  +{static} buscar_por_id(project_id : int, usuario_id : int | None, catalog : CatalogSnapshot | None) : Proyecto | None
+}
+
+class EnlaceProyecto {
+  +id : int | None
+  +proyecto_id : int | None
+  +tipo : str
+  +url : str
+  +to_dict() : dict
+}
+
+class CatalogService {
+  -mode : str
+  -base_url : str
+  -ttl : float
+  -timeout : float
+  -token : str
+  -auth_header : str
+  -auth_prefix : str
+  -_snapshot : CatalogSnapshot | None
+  -_expires : float
+  -_lock : Lock
+  +read() : CatalogSnapshot
+  +_http(path : str) : object
+  +{static} from_env() : CatalogService
+}
+
+class CatalogSnapshot {
+  +lenguajes : list[dict]
+  +tecnologias : list[dict]
+  +lenguajes_por_id : dict[int, dict]
+  +tecnologias_por_id : dict[int, dict]
+  +lenguaje(item_id : int) : dict
+  +tecnologia(item_id : int) : dict
+  +{static} build(languages : list, technologies : list) : CatalogSnapshot
+}
+
+Database ..> Config : db_config()
+Cursor ..> Database : get_connection()
+Usuario ..> Cursor : persistencia
+Habilidad ..> Cursor : persistencia
+Proyecto ..> Cursor : persistencia
+Proyecto "1" *-- "0..*" EnlaceProyecto : composición
+Usuario "1" -- "0..*" Habilidad : asociación
+Usuario "1" -- "0..*" Proyecto : propietario
+Habilidad ..> CatalogSnapshot : valida y serializa
+Proyecto ..> CatalogService : valida y serializa
+Proyecto ..> CatalogSnapshot : serialización
+CatalogService ..> Config : from_env()
+CatalogService "1" o-- "0..1" CatalogSnapshot : caché
+
+note bottom of Cursor
+Las sentencias SQL parametrizadas usan mysql-connector-python.
+Cursor gestiona commit, rollback y cierre; no se utiliza ORM.
+end note
+@enduml
